@@ -1,0 +1,336 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "Asset Refresh - completion rate ring. Dataset: ds_stage. Fields: region, device_type, wave, stage, count_to_date, planned_total, planned_to_date",
+  "data": {
+    "name": "databricks_query"
+  },
+  "width": "container",
+  "height": "container",
+  "transform": [
+    {
+      "filter": "datum.stage === 'Activated'"
+    },
+    {
+      "calculate": "toNumber(datum.count_to_date)",
+      "as": "n_done"
+    },
+    {
+      "calculate": "toNumber(datum.planned_total)",
+      "as": "n_total"
+    },
+    {
+      "calculate": "toNumber(datum.planned_to_date)",
+      "as": "n_ptd"
+    },
+    {
+      "aggregate": [
+        {
+          "op": "sum",
+          "field": "n_done",
+          "as": "done"
+        },
+        {
+          "op": "sum",
+          "field": "n_total",
+          "as": "total"
+        },
+        {
+          "op": "sum",
+          "field": "n_ptd",
+          "as": "ptd"
+        }
+      ]
+    },
+    {
+      "calculate": "datum.total > 0 ? datum.done / datum.total : 0",
+      "as": "pct"
+    },
+    {
+      "calculate": "datum.total > 0 ? datum.ptd / datum.total : 0",
+      "as": "plan"
+    },
+    {
+      "calculate": "datum.ptd > 0 ? datum.done / datum.ptd : 1",
+      "as": "attain"
+    },
+    {
+      "calculate": "datum.attain >= 0.98 ? 'On track' : datum.attain >= 0.90 ? 'Watch' : 'Behind'",
+      "as": "status"
+    },
+    {
+      "calculate": "datum.status === 'On track' ? '#2563EB' : datum.status === 'Watch' ? '#F59E0B' : '#DC2626'",
+      "as": "ring_col"
+    },
+    {
+      "calculate": "datum.status === 'On track' ? '#047857' : datum.status === 'Watch' ? '#B45309' : '#B91C1C'",
+      "as": "pill_fg"
+    },
+    {
+      "calculate": "datum.status === 'On track' ? '#ECFDF5' : datum.status === 'Watch' ? '#FFFBEB' : '#FEF2F2'",
+      "as": "pill_bg"
+    },
+    {
+      "calculate": "(datum.pct - datum.plan) * 100",
+      "as": "gap"
+    },
+    {
+      "calculate": "datum.status + '  ·  ' + (datum.gap >= 0 ? '+' : '−') + format(abs(datum.gap), '.1f') + ' pts vs plan'",
+      "as": "pill_txt"
+    },
+    {
+      "calculate": "136",
+      "as": "pill_x0"
+    },
+    {
+      "calculate": "136 + length(datum.pill_txt) * 7 + 22",
+      "as": "pill_x2"
+    },
+    {
+      "calculate": "0",
+      "as": "t0"
+    },
+    {
+      "calculate": "2 * PI",
+      "as": "t_full"
+    },
+    {
+      "calculate": "2 * PI * min(max(datum.pct, 0), 1)",
+      "as": "t_pct"
+    },
+    {
+      "calculate": "2 * PI * min(datum.plan, 1) - 0.03",
+      "as": "tick0"
+    },
+    {
+      "calculate": "2 * PI * min(datum.plan, 1) + 0.03",
+      "as": "tick1"
+    },
+    {
+      "calculate": "format(datum.pct, '.0%')",
+      "as": "pct_txt"
+    },
+    {
+      "calculate": "format(datum.done, ',') + ' of ' + format(datum.total, ',')",
+      "as": "count_txt"
+    },
+    {
+      "calculate": "'devices replaced · plan ' + format(datum.plan, '.0%')",
+      "as": "sub_txt"
+    }
+  ],
+  "layer": [
+    {
+      "mark": {
+        "type": "arc",
+        "x": 64,
+        "y": {
+          "expr": "height / 2"
+        },
+        "radius": 52,
+        "radius2": 40,
+        "color": "#E2E8F0"
+      },
+      "encoding": {
+        "theta": {
+          "field": "t0",
+          "type": "quantitative",
+          "scale": null,
+          "stack": null
+        },
+        "theta2": {
+          "field": "t_full"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "arc",
+        "x": 64,
+        "y": {
+          "expr": "height / 2"
+        },
+        "radius": 52,
+        "radius2": 40,
+        "cornerRadius": 6
+      },
+      "encoding": {
+        "theta": {
+          "field": "t0",
+          "type": "quantitative",
+          "scale": null,
+          "stack": null
+        },
+        "theta2": {
+          "field": "t_pct"
+        },
+        "color": {
+          "field": "ring_col",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "arc",
+        "x": 64,
+        "y": {
+          "expr": "height / 2"
+        },
+        "radius": 57,
+        "radius2": 35,
+        "color": "#0F172A"
+      },
+      "encoding": {
+        "theta": {
+          "field": "tick0",
+          "type": "quantitative",
+          "scale": null,
+          "stack": null
+        },
+        "theta2": {
+          "field": "tick1"
+        },
+        "tooltip": {
+          "field": "plan",
+          "type": "quantitative",
+          "format": ".0%",
+          "title": "Plan to date"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "x": 64,
+        "y": {
+          "expr": "height / 2"
+        },
+        "align": "center",
+        "baseline": "middle",
+        "fontSize": 22,
+        "fontWeight": 600,
+        "color": "#0F172A"
+      },
+      "encoding": {
+        "text": {
+          "field": "pct_txt"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "x": 136,
+        "y": {
+          "expr": "height / 2 - 34"
+        },
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 13,
+        "color": "#64748B"
+      },
+      "encoding": {
+        "text": {
+          "value": "Completion rate"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "x": 136,
+        "y": {
+          "expr": "height / 2 - 10"
+        },
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 19,
+        "fontWeight": 600,
+        "color": "#0F172A"
+      },
+      "encoding": {
+        "text": {
+          "field": "count_txt"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "x": 136,
+        "y": {
+          "expr": "height / 2 + 13"
+        },
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 12,
+        "color": "#64748B"
+      },
+      "encoding": {
+        "text": {
+          "field": "sub_txt"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "y": {
+          "expr": "height / 2 + 27"
+        },
+        "y2": {
+          "expr": "height / 2 + 49"
+        },
+        "cornerRadius": 11
+      },
+      "encoding": {
+        "x": {
+          "field": "pill_x0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "pill_x2"
+        },
+        "color": {
+          "field": "pill_bg",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "x": 146,
+        "y": {
+          "expr": "height / 2 + 38"
+        },
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 12,
+        "fontWeight": 600
+      },
+      "encoding": {
+        "text": {
+          "field": "pill_txt"
+        },
+        "color": {
+          "field": "pill_fg",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    }
+  ],
+  "config": {
+    "autosize": {
+      "type": "fit",
+      "contains": "padding"
+    },
+    "view": {
+      "stroke": null
+    }
+  }
+}

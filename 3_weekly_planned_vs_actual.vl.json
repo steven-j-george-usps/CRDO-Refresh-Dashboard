@@ -1,0 +1,159 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "Asset Refresh - weekly planned vs actual (activated). Dataset: ds_weekly. Fields: week_start, region, device_type, wave, planned, actual, is_future",
+  "data": {
+    "name": "databricks_query"
+  },
+  "width": "container",
+  "height": "container",
+  "transform": [
+    {
+      "calculate": "toNumber(datum.planned)",
+      "as": "n_planned"
+    },
+    {
+      "calculate": "datum.actual == null ? null : toNumber(datum.actual)",
+      "as": "n_actual"
+    },
+    {
+      "calculate": "toNumber(datum.is_future)",
+      "as": "n_future"
+    },
+    {
+      "calculate": "utcFormat(toDate(datum.week_start), '%Y-%m-%d')",
+      "as": "wk"
+    },
+    {
+      "aggregate": [
+        {
+          "op": "sum",
+          "field": "n_planned",
+          "as": "Planned"
+        },
+        {
+          "op": "sum",
+          "field": "n_actual",
+          "as": "Actual"
+        },
+        {
+          "op": "max",
+          "field": "n_future",
+          "as": "future"
+        }
+      ],
+      "groupby": [
+        "wk"
+      ]
+    },
+    {
+      "fold": [
+        "Planned",
+        "Actual"
+      ],
+      "as": [
+        "series",
+        "value"
+      ]
+    },
+    {
+      "filter": "!(datum.series === 'Actual' && datum.future === 1)"
+    }
+  ],
+  "mark": {
+    "type": "bar",
+    "cornerRadiusTopLeft": 3,
+    "cornerRadiusTopRight": 3
+  },
+  "encoding": {
+    "x": {
+      "field": "wk",
+      "type": "ordinal",
+      "sort": "ascending",
+      "title": null,
+      "scale": {
+        "paddingInner": 0.28,
+        "paddingOuter": 0.1
+      },
+      "axis": {
+        "labelExpr": "utcFormat(toDate(datum.value), '%b %-d')",
+        "labelAngle": 0,
+        "labelOverlap": "greedy",
+        "labelColor": "#64748B",
+        "labelFontSize": 11,
+        "ticks": false,
+        "domain": false
+      }
+    },
+    "xOffset": {
+      "field": "series",
+      "sort": [
+        "Planned",
+        "Actual"
+      ],
+      "scale": {
+        "paddingInner": 0.08
+      }
+    },
+    "y": {
+      "field": "value",
+      "type": "quantitative",
+      "title": null,
+      "axis": {
+        "format": ",.0f",
+        "tickCount": 5,
+        "labelColor": "#94A3B8",
+        "labelFontSize": 11,
+        "domain": false,
+        "ticks": false,
+        "gridColor": "#EEF2F6"
+      }
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "scale": {
+        "domain": [
+          "Planned",
+          "Actual"
+        ],
+        "range": [
+          "#CBD5E1",
+          "#2563EB"
+        ]
+      },
+      "legend": {
+        "orient": "top",
+        "direction": "horizontal",
+        "title": null,
+        "symbolType": "square",
+        "labelColor": "#475569",
+        "labelFontSize": 12
+      }
+    },
+    "tooltip": [
+      {
+        "field": "wk",
+        "title": "Week of"
+      },
+      {
+        "field": "series",
+        "title": "Series"
+      },
+      {
+        "field": "value",
+        "type": "quantitative",
+        "format": ",",
+        "title": "Devices"
+      }
+    ]
+  },
+  "config": {
+    "autosize": {
+      "type": "fit",
+      "contains": "padding"
+    },
+    "view": {
+      "stroke": null
+    }
+  }
+}

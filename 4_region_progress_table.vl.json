@@ -1,0 +1,552 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "Asset Refresh - progress by region (table with progress bars and status pills, worst first). Dataset: ds_stage. Fields: region, device_type, wave, stage, count_to_date, planned_total, planned_to_date",
+  "data": {
+    "name": "databricks_query"
+  },
+  "width": "container",
+  "height": "container",
+  "transform": [
+    {
+      "calculate": "toNumber(datum.count_to_date)",
+      "as": "n_cnt"
+    },
+    {
+      "calculate": "datum.stage === 'Shipped'   ? datum.n_cnt : 0",
+      "as": "s"
+    },
+    {
+      "calculate": "datum.stage === 'Activated' ? datum.n_cnt : 0",
+      "as": "a"
+    },
+    {
+      "calculate": "datum.stage === 'Returned'  ? datum.n_cnt : 0",
+      "as": "r"
+    },
+    {
+      "calculate": "datum.stage === 'Activated' ? toNumber(datum.planned_total) : 0",
+      "as": "pt"
+    },
+    {
+      "calculate": "datum.stage === 'Activated' ? toNumber(datum.planned_to_date) : 0",
+      "as": "pd"
+    },
+    {
+      "aggregate": [
+        {
+          "op": "sum",
+          "field": "s",
+          "as": "shipped"
+        },
+        {
+          "op": "sum",
+          "field": "a",
+          "as": "activated"
+        },
+        {
+          "op": "sum",
+          "field": "r",
+          "as": "returned"
+        },
+        {
+          "op": "sum",
+          "field": "pt",
+          "as": "planned"
+        },
+        {
+          "op": "sum",
+          "field": "pd",
+          "as": "ptd"
+        }
+      ],
+      "groupby": [
+        "region"
+      ]
+    },
+    {
+      "calculate": "datum.planned > 0 ? datum.activated / datum.planned : 0",
+      "as": "pct"
+    },
+    {
+      "calculate": "datum.planned > 0 ? datum.ptd / datum.planned : 0",
+      "as": "plan"
+    },
+    {
+      "calculate": "datum.ptd > 0 ? datum.activated / datum.ptd : 1",
+      "as": "attain"
+    },
+    {
+      "calculate": "datum.attain >= 0.98 ? 'On track' : datum.attain >= 0.90 ? 'Watch' : 'Behind'",
+      "as": "status"
+    },
+    {
+      "calculate": "datum.status === 'On track' ? '#047857' : datum.status === 'Watch' ? '#B45309' : '#B91C1C'",
+      "as": "fg"
+    },
+    {
+      "calculate": "datum.status === 'On track' ? '#ECFDF5' : datum.status === 'Watch' ? '#FFFBEB' : '#FEF2F2'",
+      "as": "bg"
+    },
+    {
+      "calculate": "datum.status === 'On track' ? '#2563EB' : datum.status === 'Watch' ? '#F59E0B' : '#DC2626'",
+      "as": "barcol"
+    },
+    {
+      "window": [
+        {
+          "op": "row_number",
+          "as": "row"
+        }
+      ],
+      "sort": [
+        {
+          "field": "attain",
+          "order": "ascending"
+        }
+      ]
+    },
+    {
+      "calculate": "56 + (datum.row - 1) * 32",
+      "as": "ypx"
+    },
+    {
+      "calculate": "datum.ypx + 16",
+      "as": "sep_y"
+    },
+    {
+      "calculate": "20",
+      "as": "x_left"
+    },
+    {
+      "calculate": "width - 20",
+      "as": "x_right"
+    },
+    {
+      "calculate": "width * 0.62",
+      "as": "x_pct"
+    },
+    {
+      "calculate": "width * 0.70",
+      "as": "x_bar0"
+    },
+    {
+      "calculate": "width * 0.86",
+      "as": "x_bar1"
+    },
+    {
+      "calculate": "datum.x_bar0 + (datum.x_bar1 - datum.x_bar0) * min(max(datum.pct, 0), 1)",
+      "as": "x_fill"
+    },
+    {
+      "calculate": "datum.x_bar0 + (datum.x_bar1 - datum.x_bar0) * min(datum.plan, 1) - 1",
+      "as": "x_tick0"
+    },
+    {
+      "calculate": "datum.x_tick0 + 2",
+      "as": "x_tick1"
+    },
+    {
+      "calculate": "width * 0.89",
+      "as": "x_pill0"
+    },
+    {
+      "calculate": "datum.x_pill0 + length(datum.status) * 7.6 + 30",
+      "as": "x_pill1"
+    },
+    {
+      "calculate": "datum.x_pill0 + 11",
+      "as": "x_dot"
+    },
+    {
+      "calculate": "datum.x_pill0 + 19",
+      "as": "x_ptxt"
+    },
+    {
+      "calculate": "format(datum.pct, '.0%')",
+      "as": "pct_txt"
+    },
+    {
+      "calculate": "datum.region",
+      "as": "c_region"
+    },
+    {
+      "calculate": "format(datum.planned, ',')",
+      "as": "c_planned"
+    },
+    {
+      "calculate": "format(datum.shipped, ',')",
+      "as": "c_shipped"
+    },
+    {
+      "calculate": "format(datum.activated, ',')",
+      "as": "c_activated"
+    },
+    {
+      "calculate": "format(datum.returned, ',')",
+      "as": "c_returned"
+    }
+  ],
+  "layer": [
+    {
+      "transform": [
+        {
+          "filter": "datum.row === 1"
+        },
+        {
+          "calculate": "[1,2,3,4,5,6,7,8]",
+          "as": "hs"
+        },
+        {
+          "flatten": [
+            "hs"
+          ],
+          "as": [
+            "h"
+          ]
+        },
+        {
+          "calculate": "['Region','Planned','Shipped','Activated','Returned','Completion','Progress vs plan','Status'][datum.h - 1]",
+          "as": "label"
+        },
+        {
+          "calculate": "[20, width*0.22, width*0.32, width*0.42, width*0.52, width*0.62, width*0.70, width*0.89][datum.h - 1]",
+          "as": "hx"
+        }
+      ],
+      "mark": {
+        "type": "text",
+        "y": 20,
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 11,
+        "fontWeight": 600,
+        "color": "#64748B"
+      },
+      "encoding": {
+        "x": {
+          "field": "hx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "label"
+        }
+      }
+    },
+    {
+      "transform": [
+        {
+          "filter": "datum.row === 1"
+        }
+      ],
+      "mark": {
+        "type": "rule",
+        "y": 34,
+        "color": "#E2E8F0"
+      },
+      "encoding": {
+        "x": {
+          "field": "x_left",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "x_right"
+        }
+      }
+    },
+    {
+      "transform": [
+        {
+          "joinaggregate": [
+            {
+              "op": "max",
+              "field": "row",
+              "as": "nrows"
+            }
+          ]
+        },
+        {
+          "filter": "datum.row < datum.nrows"
+        }
+      ],
+      "mark": {
+        "type": "rule",
+        "color": "#EEF2F6"
+      },
+      "encoding": {
+        "x": {
+          "field": "x_left",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "x_right"
+        },
+        "y": {
+          "field": "sep_y",
+          "type": "quantitative",
+          "scale": null
+        }
+      }
+    },
+    {
+      "transform": [
+        {
+          "fold": [
+            "c_region",
+            "c_planned",
+            "c_shipped",
+            "c_activated",
+            "c_returned"
+          ],
+          "as": [
+            "col",
+            "cell"
+          ]
+        },
+        {
+          "calculate": "datum.col === 'c_region' ? 20 : datum.col === 'c_planned' ? width*0.22 : datum.col === 'c_shipped' ? width*0.32 : datum.col === 'c_activated' ? width*0.42 : width*0.52",
+          "as": "cx"
+        }
+      ],
+      "mark": {
+        "type": "text",
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 13,
+        "color": "#0F172A"
+      },
+      "encoding": {
+        "x": {
+          "field": "cx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "cell"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 13,
+        "fontWeight": 600
+      },
+      "encoding": {
+        "x": {
+          "field": "x_pct",
+          "type": "quantitative",
+          "scale": null
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "pct_txt"
+        },
+        "color": {
+          "field": "fg",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "height": 7,
+        "cornerRadius": 3.5,
+        "color": "#E2E8F0"
+      },
+      "encoding": {
+        "x": {
+          "field": "x_bar0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "x_bar1"
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "height": 7,
+        "cornerRadius": 3.5
+      },
+      "encoding": {
+        "x": {
+          "field": "x_bar0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "x_fill"
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "color": {
+          "field": "barcol",
+          "type": "nominal",
+          "scale": null
+        },
+        "tooltip": [
+          {
+            "field": "region",
+            "title": "Region"
+          },
+          {
+            "field": "pct",
+            "type": "quantitative",
+            "format": ".1%",
+            "title": "Complete"
+          },
+          {
+            "field": "plan",
+            "type": "quantitative",
+            "format": ".1%",
+            "title": "Plan to date"
+          },
+          {
+            "field": "attain",
+            "type": "quantitative",
+            "format": ".1%",
+            "title": "Schedule attainment"
+          }
+        ]
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "height": 16,
+        "cornerRadius": 1,
+        "color": "#0F172A"
+      },
+      "encoding": {
+        "x": {
+          "field": "x_tick0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "x_tick1"
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "height": 20,
+        "cornerRadius": 10
+      },
+      "encoding": {
+        "x": {
+          "field": "x_pill0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "x_pill1"
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "color": {
+          "field": "bg",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "circle",
+        "size": 28,
+        "opacity": 1
+      },
+      "encoding": {
+        "x": {
+          "field": "x_dot",
+          "type": "quantitative",
+          "scale": null
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "color": {
+          "field": "fg",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 12,
+        "fontWeight": 600
+      },
+      "encoding": {
+        "x": {
+          "field": "x_ptxt",
+          "type": "quantitative",
+          "scale": null
+        },
+        "y": {
+          "field": "ypx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "status"
+        },
+        "color": {
+          "field": "fg",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    }
+  ],
+  "config": {
+    "autosize": {
+      "type": "fit",
+      "contains": "padding"
+    },
+    "view": {
+      "stroke": null
+    }
+  }
+}

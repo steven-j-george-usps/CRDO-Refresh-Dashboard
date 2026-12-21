@@ -1,0 +1,441 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "Asset Refresh - Shipped / Activated / Returned cards in one widget. Dataset: ds_stage. Fields: region, device_type, wave, stage, stage_order, count_to_date, count_this_week, planned_total, planned_to_date, activated_td",
+  "data": {
+    "name": "databricks_query"
+  },
+  "width": "container",
+  "height": "container",
+  "transform": [
+    {
+      "calculate": "toNumber(datum.count_to_date)",
+      "as": "n_cnt"
+    },
+    {
+      "calculate": "toNumber(datum.count_this_week)",
+      "as": "n_wk"
+    },
+    {
+      "calculate": "toNumber(datum.planned_total)",
+      "as": "n_total"
+    },
+    {
+      "calculate": "toNumber(datum.planned_to_date)",
+      "as": "n_ptd"
+    },
+    {
+      "calculate": "toNumber(datum.activated_td)",
+      "as": "n_act"
+    },
+    {
+      "calculate": "toNumber(datum.stage_order)",
+      "as": "n_order"
+    },
+    {
+      "aggregate": [
+        {
+          "op": "sum",
+          "field": "n_cnt",
+          "as": "cnt"
+        },
+        {
+          "op": "sum",
+          "field": "n_wk",
+          "as": "wk"
+        },
+        {
+          "op": "sum",
+          "field": "n_total",
+          "as": "total"
+        },
+        {
+          "op": "sum",
+          "field": "n_ptd",
+          "as": "ptd"
+        },
+        {
+          "op": "sum",
+          "field": "n_act",
+          "as": "act"
+        }
+      ],
+      "groupby": [
+        "stage",
+        "n_order"
+      ]
+    },
+    {
+      "calculate": "datum.n_order - 1",
+      "as": "idx"
+    },
+    {
+      "calculate": "width / 3",
+      "as": "colw"
+    },
+    {
+      "calculate": "datum.idx * datum.colw + 22",
+      "as": "x0"
+    },
+    {
+      "calculate": "(datum.idx + 1) * datum.colw - 22",
+      "as": "xr"
+    },
+    {
+      "calculate": "datum.idx * datum.colw",
+      "as": "sep_x"
+    },
+    {
+      "calculate": "datum.xr - datum.x0",
+      "as": "barw"
+    },
+    {
+      "calculate": "datum.total > 0 ? datum.cnt / datum.total : 0",
+      "as": "pct"
+    },
+    {
+      "calculate": "datum.stage === 'Returned' ? (datum.total > 0 ? datum.act / datum.total : 0) : (datum.total > 0 ? datum.ptd / datum.total : 0)",
+      "as": "bench"
+    },
+    {
+      "calculate": "datum.stage === 'Returned' ? 'activated' : 'plan'",
+      "as": "bench_name"
+    },
+    {
+      "calculate": "(datum.pct - datum.bench) * 100",
+      "as": "gap"
+    },
+    {
+      "calculate": "datum.stage === 'Shipped' ? '#0EA5E9' : datum.stage === 'Activated' ? '#2563EB' : '#14B8A6'",
+      "as": "stage_col"
+    },
+    {
+      "calculate": "datum.gap >= -2 ? '#047857' : datum.gap >= -10 ? '#B45309' : '#B91C1C'",
+      "as": "gap_col"
+    },
+    {
+      "calculate": "(datum.gap >= 0 ? '▲ ' : '▼ ') + format(abs(datum.gap), '.1f') + ' pts vs ' + datum.bench_name",
+      "as": "gap_txt"
+    },
+    {
+      "calculate": "format(datum.cnt, ',')",
+      "as": "cnt_txt"
+    },
+    {
+      "calculate": "'of ' + format(datum.total, ',') + '  ·  ' + format(datum.pct, '.0%')",
+      "as": "of_txt"
+    },
+    {
+      "calculate": "datum.x0 + length(datum.cnt_txt) * 20 + 10",
+      "as": "of_x"
+    },
+    {
+      "calculate": "'+' + format(datum.wk, ',') + ' this week'",
+      "as": "wk_txt"
+    },
+    {
+      "calculate": "datum.xr - (length(datum.wk_txt) * 7.2 + 22)",
+      "as": "wk_x0"
+    },
+    {
+      "calculate": "datum.wk_x0 + 11",
+      "as": "wk_tx"
+    },
+    {
+      "calculate": "datum.x0 + 5",
+      "as": "dot_x"
+    },
+    {
+      "calculate": "datum.x0 + 15",
+      "as": "lbl_x"
+    },
+    {
+      "calculate": "datum.x0 + datum.barw * min(max(datum.pct, 0), 1)",
+      "as": "fill_x2"
+    },
+    {
+      "calculate": "datum.x0 + datum.barw * min(datum.bench, 1) - 1",
+      "as": "tick_x0"
+    },
+    {
+      "calculate": "datum.tick_x0 + 2",
+      "as": "tick_x2"
+    }
+  ],
+  "layer": [
+    {
+      "transform": [
+        {
+          "filter": "datum.idx > 0"
+        }
+      ],
+      "mark": {
+        "type": "rule",
+        "y": 14,
+        "y2": {
+          "expr": "height - 14"
+        },
+        "color": "#E2E8F0",
+        "strokeWidth": 1
+      },
+      "encoding": {
+        "x": {
+          "field": "sep_x",
+          "type": "quantitative",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "circle",
+        "y": 22,
+        "size": 70,
+        "opacity": 1
+      },
+      "encoding": {
+        "x": {
+          "field": "dot_x",
+          "type": "quantitative",
+          "scale": null
+        },
+        "color": {
+          "field": "stage_col",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "y": 22,
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 13,
+        "color": "#64748B"
+      },
+      "encoding": {
+        "x": {
+          "field": "lbl_x",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "stage"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "y": 11,
+        "y2": 33,
+        "cornerRadius": 11,
+        "color": "#F1F5F9"
+      },
+      "encoding": {
+        "x": {
+          "field": "wk_x0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "xr"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "y": 22,
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 12,
+        "fontWeight": 600,
+        "color": "#334155"
+      },
+      "encoding": {
+        "x": {
+          "field": "wk_tx",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "wk_txt"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "y": 66,
+        "align": "left",
+        "baseline": "alphabetic",
+        "fontSize": 32,
+        "fontWeight": 600,
+        "color": "#0F172A"
+      },
+      "encoding": {
+        "x": {
+          "field": "x0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "cnt_txt"
+        },
+        "tooltip": [
+          {
+            "field": "stage",
+            "title": "Stage"
+          },
+          {
+            "field": "cnt",
+            "type": "quantitative",
+            "format": ",",
+            "title": "To date"
+          },
+          {
+            "field": "total",
+            "type": "quantitative",
+            "format": ",",
+            "title": "Planned total"
+          },
+          {
+            "field": "wk",
+            "type": "quantitative",
+            "format": ",",
+            "title": "This week"
+          }
+        ]
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "y": 66,
+        "align": "left",
+        "baseline": "alphabetic",
+        "fontSize": 13,
+        "color": "#94A3B8"
+      },
+      "encoding": {
+        "x": {
+          "field": "of_x",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "of_txt"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "y": 82,
+        "y2": 90,
+        "cornerRadius": 4,
+        "color": "#E2E8F0"
+      },
+      "encoding": {
+        "x": {
+          "field": "x0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "xr"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "y": 82,
+        "y2": 90,
+        "cornerRadius": 4
+      },
+      "encoding": {
+        "x": {
+          "field": "x0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "fill_x2"
+        },
+        "color": {
+          "field": "stage_col",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rect",
+        "y": 76,
+        "y2": 96,
+        "cornerRadius": 1,
+        "color": "#0F172A"
+      },
+      "encoding": {
+        "x": {
+          "field": "tick_x0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "x2": {
+          "field": "tick_x2"
+        },
+        "tooltip": [
+          {
+            "field": "bench_name",
+            "title": "Benchmark"
+          },
+          {
+            "field": "bench",
+            "type": "quantitative",
+            "format": ".0%",
+            "title": "Benchmark %"
+          }
+        ]
+      }
+    },
+    {
+      "mark": {
+        "type": "text",
+        "y": 114,
+        "align": "left",
+        "baseline": "middle",
+        "fontSize": 12,
+        "fontWeight": 600
+      },
+      "encoding": {
+        "x": {
+          "field": "x0",
+          "type": "quantitative",
+          "scale": null
+        },
+        "text": {
+          "field": "gap_txt"
+        },
+        "color": {
+          "field": "gap_col",
+          "type": "nominal",
+          "scale": null
+        }
+      }
+    }
+  ],
+  "config": {
+    "autosize": {
+      "type": "fit",
+      "contains": "padding"
+    },
+    "view": {
+      "stroke": null
+    }
+  }
+}

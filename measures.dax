@@ -1,0 +1,399 @@
+/* =====================================================================
+   ASSET REFRESH — EXEC DASHBOARD DAX
+   ---------------------------------------------------------------------
+   Assumed model (rename to match yours):
+
+     'Date'           Date table, marked as date table (created below)
+     'Location'       dimension: LocationKey, Region
+     'RefreshPlan'    weekly plan: WeekStart (Monday date), LocationKey,
+                      PlannedQty
+     'RefreshOrders'  one row per replacement device:
+                      OrderID, AssetID, LocationKey,
+                      ShipDate, ActivationDate, ReturnDate
+                      (ReturnDate = old device received back)
+     'Refresh Info'   one-row table from Power Query (see bottom)
+
+   Relationships:
+     'Date'[Date] -> RefreshPlan[WeekStart]          (active)
+     'Date'[Date] -> RefreshOrders[ShipDate]         (active)
+     'Date'[Date] -> RefreshOrders[ActivationDate]   (INACTIVE)
+     'Date'[Date] -> RefreshOrders[ReturnDate]       (INACTIVE)
+     'Location'   -> RefreshPlan, RefreshOrders on LocationKey
+
+   Definitions used throughout:
+     Replaced / actual   = Activated (new device is live for the user)
+     Completion rate     = Activated to date ÷ Total planned (program scope)
+     Plan to date        = Planned qty for weeks started, current week
+                           prorated by workdays elapsed
+     Schedule attainment = Activated to date ÷ Plan to date
+   ===================================================================== */
+
+
+/* ---------------------------------------------------------------------
+   1. CALCULATED TABLES
+   --------------------------------------------------------------------- */
+
+Date =
+VAR _start = DATE ( YEAR ( TODAY () ) - 1, 1, 1 )
+VAR _end   = DATE ( YEAR ( TODAY () ) + 1, 12, 31 )
+RETURN
+    ADDCOLUMNS (
+        CALENDAR ( _start, _end ),
+        "Year",       YEAR ( [Date] ),
+        "MonthStart", DATE ( YEAR ( [Date] ), MONTH ( [Date] ), 1 ),
+        "Month",      FORMAT ( [Date], "mmm yyyy" ),
+        "WeekStart",  [Date] - WEEKDAY ( [Date], 2 ) + 1,          -- Monday
+        "Week",       FORMAT ( [Date] - WEEKDAY ( [Date], 2 ) + 1, "mmm d" )
+    )
+-- Mark as date table on [Date]. Sort [Week] by [WeekStart], [Month] by [MonthStart].
+
+
+-- Drives the three pipeline cards. One SVG measure serves all three.
+Stage =
+DATATABLE (
+    "Stage", STRING,
+    "Order", INTEGER,
+    "Color", STRING,
+    "Benchmark", STRING,
+    {
+        { "Shipped",   1, "#0EA5E9", "plan" },
+        { "Activated", 2, "#2563EB", "plan" },
+        { "Returned",  3, "#14B8A6", "activated" }   -- returns lag activations, so compare to Activated
+    }
+)
+-- Sort Stage[Stage] by Stage[Order]. No relationships.
+
+
+/* ---------------------------------------------------------------------
+   2. BASE MEASURES  (respect the current date filter)
+   --------------------------------------------------------------------- */
+
+Planned =
+SUM ( RefreshPlan[PlannedQty] )
+
+Shipped =
+COUNT ( RefreshOrders[ShipDate] )
+
+Activated =
+CALCULATE (
+    COUNT ( RefreshOrders[ActivationDate] ),
+    USERELATIONSHIP ( 'Date'[Date], RefreshOrders[ActivationDate] )
+)
+
+Returned =
+CALCULATE (
+    COUNT ( RefreshOrders[ReturnDate] ),
+    USERELATIONSHIP ( 'Date'[Date], RefreshOrders[ReturnDate] )
+)
+
+-- Actual used in the weekly chart (blank for future weeks so bars stop at today)
+Actual Replaced =
+VAR _wk = MIN ( 'Date'[WeekStart] )
+RETURN
+    IF ( _wk <= [As Of Date], [Activated] + 0 )
+
+Stage Count =
+SWITCH (
+    SELECTEDVALUE ( Stage[Stage] ),
+    "Shipped",   [Shipped],
+    "Activated", [Activated],
+    "Returned",  [Returned]
+)
+
+
+/* ---------------------------------------------------------------------
+   3. PROGRAM-TO-DATE MEASURES  (ignore the date slicer, stop at As Of)
+   --------------------------------------------------------------------- */
+
+-- Latest date the data covers: the selected end date, capped at the
+-- last refresh, so a future-dated Date table never inflates the plan.
+As Of Date =
+VAR _sel     = MAX ( 'Date'[Date] )
+VAR _refresh = DATEVALUE ( MAX ( 'Refresh Info'[RefreshedAt] ) )
+RETURN
+    MIN ( _sel, _refresh )
+
+Planned Total =
+CALCULATE ( [Planned], REMOVEFILTERS ( 'Date' ) )
+
+Planned to Date =
+VAR _asOf = [As Of Date]
+VAR _wk   = _asOf - WEEKDAY ( _asOf, 2 ) + 1
+VAR _full = CALCULATE ( [Planned], REMOVEFILTERS ( 'Date' ), 'Date'[Date] < _wk )
+VAR _cur  = CALCULATE ( [Planned], REMOVEFILTERS ( 'Date' ), 'Date'[Date] = _wk )
+VAR _frac = MIN ( WEEKDAY ( _asOf, 2 ) / 5, 1 )      -- Mon..Fri = 0.2..1.0
+RETURN
+    _full + _cur * _frac
+
+Shipped to Date =
+CALCULATE ( [Shipped], REMOVEFILTERS ( 'Date' ), 'Date'[Date] <= [As Of Date] )
+
+Activated to Date =
+CALCULATE ( [Activated], REMOVEFILTERS ( 'Date' ), 'Date'[Date] <= [As Of Date] )
+
+Returned to Date =
+CALCULATE ( [Returned], REMOVEFILTERS ( 'Date' ), 'Date'[Date] <= [As Of Date] )
+
+Stage to Date =
+CALCULATE ( [Stage Count], REMOVEFILTERS ( 'Date' ), 'Date'[Date] <= [As Of Date] )
+
+Completion Rate =
+DIVIDE ( [Activated to Date], [Planned Total] )
+
+Plan to Date % =
+DIVIDE ( [Planned to Date], [Planned Total] )
+
+Schedule Attainment =
+DIVIDE ( [Activated to Date], [Planned to Date] )
+
+Return Rate =
+DIVIDE ( [Returned to Date], [Activated to Date] )
+
+Ship-to-Activate Rate =
+DIVIDE ( [Activated to Date], [Shipped to Date] )
+
+Remaining Devices =
+MAX ( [Planned Total] - [Activated to Date], 0 )
+
+Schedule Status =
+VAR _a = [Schedule Attainment]
+RETURN
+    SWITCH ( TRUE (), ISBLANK ( _a ), BLANK (), _a >= 0.98, "On track", _a >= 0.90, "Watch", "Behind" )
+
+Status Color =
+SWITCH ( [Schedule Status], "On track", "#047857", "Watch", "#B45309", "Behind", "#B91C1C", "#94A3B8" )
+
+
+/* ---------------------------------------------------------------------
+   4. COMPLETION RATE CARD (SVG ring)   Data category = Image URL
+   Table visual, Image size 264 x 88, in a 296 x 120 card.
+   --------------------------------------------------------------------- */
+
+Completion Card SVG =
+VAR _pct    = [Completion Rate]
+VAR _plan   = [Plan to Date %]
+VAR _done   = [Activated to Date]
+VAR _total  = [Planned Total]
+VAR _status = [Schedule Status]
+VAR _gap    = ( _pct - _plan ) * 100       -- pts ahead (+) / behind (-)
+
+-- ring geometry
+VAR _cx = 44
+VAR _cy = 44
+VAR _r  = 34
+VAR _c  = 2 * PI () * _r
+VAR _dash = ROUND ( MIN ( MAX ( _pct, 0 ), 1 ) * _c, 0 )   -- integer: locale-safe
+VAR _ringCol = SWITCH ( _status, "On track", "#2563EB", "Watch", "#F59E0B", "#DC2626" )
+-- plan-to-date tick on the ring
+VAR _a  = 2 * PI () * MIN ( _plan, 1 ) - PI () / 2
+VAR _x1 = ROUND ( _cx + ( _r - 8 ) * COS ( _a ), 0 )
+VAR _y1 = ROUND ( _cy + ( _r - 8 ) * SIN ( _a ), 0 )
+VAR _x2 = ROUND ( _cx + ( _r + 8 ) * COS ( _a ), 0 )
+VAR _y2 = ROUND ( _cy + ( _r + 8 ) * SIN ( _a ), 0 )
+
+VAR _pillTxt =
+    _status & "  ·  " & IF ( _gap >= 0, "+", "−" ) & FORMAT ( ABS ( _gap ), "0.0" ) & " pts vs plan"
+VAR _pillFg = SWITCH ( _status, "On track", "#047857", "Watch", "#B45309", "#B91C1C" )
+VAR _pillBg = SWITCH ( _status, "On track", "#ECFDF5", "Watch", "#FFFBEB", "#FEF2F2" )
+VAR _pillW  = ROUND ( LEN ( _pillTxt ) * 6.1 + 16, 0 )
+
+VAR _svg =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='264' height='88' viewBox='0 0 264 88'>"
+        & "<circle cx='" & _cx & "' cy='" & _cy & "' r='" & _r & "' fill='none' stroke='#E2E8F0' stroke-width='9'/>"
+        & "<circle cx='" & _cx & "' cy='" & _cy & "' r='" & _r & "' fill='none' stroke='" & _ringCol
+        & "' stroke-width='9' stroke-linecap='round' stroke-dasharray='" & _dash & " 999'"
+        & " transform='rotate(-90 " & _cx & " " & _cy & ")'/>"
+        & "<line x1='" & _x1 & "' y1='" & _y1 & "' x2='" & _x2 & "' y2='" & _y2 & "' stroke='#0F172A' stroke-width='2' stroke-linecap='round'/>"
+        & "<text x='" & _cx & "' y='" & _cy + 7 & "' text-anchor='middle' font-family='Segoe UI Semibold, Segoe UI, sans-serif' font-weight='600' font-size='19' fill='#0F172A'>"
+        & FORMAT ( _pct, "0%" ) & "</text>"
+        & "<text x='96' y='14' font-family='Segoe UI, sans-serif' font-size='12' fill='#64748B'>Completion rate</text>"
+        & "<text x='96' y='40' font-family='Segoe UI Semibold, Segoe UI, sans-serif' font-weight='600' font-size='17' fill='#0F172A'>"
+        & FORMAT ( _done, "#,##0" ) & " of " & FORMAT ( _total, "#,##0" ) & "</text>"
+        & "<text x='96' y='56' font-family='Segoe UI, sans-serif' font-size='11' fill='#64748B'>devices replaced · plan "
+        & FORMAT ( _plan, "0%" ) & "</text>"
+        & "<rect x='96' y='65' rx='9' ry='9' width='" & _pillW & "' height='19' fill='" & _pillBg & "'/>"
+        & "<text x='104' y='78.5' font-family='Segoe UI, sans-serif' font-weight='600' font-size='11' fill='" & _pillFg & "'>" & _pillTxt & "</text>"
+        & "</svg>"
+RETURN
+    IF (
+        NOT ISBLANK ( _total ),
+        "data:image/svg+xml;utf8," & SUBSTITUTE ( SUBSTITUTE ( _svg, "%", "%25" ), "#", "%23" )
+    )
+
+
+/* ---------------------------------------------------------------------
+   5. PIPELINE STAGE CARD (SVG)  — Shipped / Activated / Returned
+   One measure, three Table visuals, each filtered to one Stage.
+   Shows count, "of N planned", progress bar with a benchmark tick
+   (plan to date; Activated for the Returned card),
+   this week's count, and pts ahead/behind plan.
+   --------------------------------------------------------------------- */
+
+Stage Card SVG =
+VAR _stage = SELECTEDVALUE ( Stage[Stage] )
+VAR _col   = SELECTEDVALUE ( Stage[Color] )
+VAR _asOf  = [As Of Date]
+VAR _wk    = _asOf - WEEKDAY ( _asOf, 2 ) + 1
+VAR _cnt   = [Stage to Date]
+VAR _total = [Planned Total]
+VAR _week  = CALCULATE ( [Stage Count], REMOVEFILTERS ( 'Date' ), 'Date'[Date] >= _wk, 'Date'[Date] <= _asOf )
+VAR _pct   = DIVIDE ( _cnt, _total )
+VAR _bench = SELECTEDVALUE ( Stage[Benchmark] )
+VAR _plan  = IF ( _bench = "activated", DIVIDE ( [Activated to Date], _total ), [Plan to Date %] )
+VAR _gap   = ( _pct - _plan ) * 100
+
+VAR _cntTxt = FORMAT ( _cnt, "#,##0" )
+VAR _ofX    = ROUND ( LEN ( _cntTxt ) * 16.5 + 8, 0 )   -- position "of N" after the big number
+VAR _barW   = 264
+VAR _fill   = ROUND ( MIN ( MAX ( _pct, 0 ), 1 ) * _barW, 0 )
+VAR _tick   = ROUND ( MIN ( _plan, 1 ) * _barW, 0 )
+
+VAR _wkTxt  = "+" & FORMAT ( _week + 0, "#,##0" ) & " this week"
+VAR _wkW    = ROUND ( LEN ( _wkTxt ) * 6.1 + 16, 0 )
+
+VAR _gapTxt = IF ( _gap >= 0, "▲ ", "▼ " ) & FORMAT ( ABS ( _gap ), "0.0" ) & " pts vs " & _bench
+VAR _gapCol = SWITCH ( TRUE (), _gap >= -2, "#047857", _gap >= -10, "#B45309", "#B91C1C" )
+
+VAR _svg =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='264' height='88' viewBox='0 0 264 88'>"
+        & "<circle cx='5' cy='9' r='4' fill='" & _col & "'/>"
+        & "<text x='15' y='13' font-family='Segoe UI, sans-serif' font-size='12' fill='#64748B'>" & _stage & "</text>"
+        & "<rect x='" & ( 264 - _wkW ) & "' y='0' rx='9' ry='9' width='" & _wkW & "' height='19' fill='#F1F5F9'/>"
+        & "<text x='" & ( 264 - _wkW + 8 ) & "' y='13.5' font-family='Segoe UI, sans-serif' font-weight='600' font-size='11' fill='#334155'>" & _wkTxt & "</text>"
+        & "<text x='0' y='50' font-family='Segoe UI Semibold, Segoe UI, sans-serif' font-weight='600' font-size='30' fill='#0F172A'>" & _cntTxt & "</text>"
+        & "<text x='" & _ofX & "' y='50' font-family='Segoe UI, sans-serif' font-size='12' fill='#94A3B8'>of " & FORMAT ( _total, "#,##0" ) & "</text>"
+        & "<rect x='0' y='60' width='" & _barW & "' height='8' rx='4' fill='#E2E8F0'/>"
+        & "<rect x='0' y='60' width='" & _fill & "' height='8' rx='4' fill='" & _col & "'/>"
+        & "<rect x='" & MAX ( _tick - 1, 0 ) & "' y='56' width='2' height='16' rx='1' fill='#0F172A'/>"
+        & "<text x='0' y='86' font-family='Segoe UI, sans-serif' font-weight='600' font-size='11' fill='#334155'>" & FORMAT ( _pct, "0%" ) & " complete</text>"
+        & "<text x='264' y='86' text-anchor='end' font-family='Segoe UI, sans-serif' font-weight='600' font-size='11' fill='" & _gapCol & "'>" & _gapTxt & "</text>"
+        & "</svg>"
+RETURN
+    IF (
+        NOT ISBLANK ( _total ),
+        "data:image/svg+xml;utf8," & SUBSTITUTE ( SUBSTITUTE ( _svg, "%", "%25" ), "#", "%23" )
+    )
+
+
+/* ---------------------------------------------------------------------
+   6. WEEKLY CHART helpers
+   Clustered column: X = 'Date'[Week] (sorted by WeekStart),
+   Y = [Planned], [Actual Replaced]
+   --------------------------------------------------------------------- */
+
+Weekly Attainment % =
+DIVIDE ( [Actual Replaced], [Planned] )
+
+Weekly Variance =
+[Actual Replaced] - [Planned]
+
+Weekly Chart Title =
+"Weekly replacements — planned vs actual"
+
+Weekly Chart Subtitle =
+VAR _asOf = [As Of Date]
+VAR _wk   = _asOf - WEEKDAY ( _asOf, 2 ) + 1
+VAR _p    = CALCULATE ( [Planned], REMOVEFILTERS ( 'Date' ), 'Date'[Date] = _wk )
+VAR _a    = CALCULATE ( [Activated], REMOVEFILTERS ( 'Date' ), 'Date'[Date] >= _wk, 'Date'[Date] <= _asOf )
+RETURN
+    "Week of " & FORMAT ( _wk, "mmm d" ) & ": " & FORMAT ( _a, "#,##0" ) & " of "
+        & FORMAT ( _p, "#,##0" ) & " planned (" & FORMAT ( DIVIDE ( _a, _p ), "0%" ) & ")"
+        & "  ·  " & FORMAT ( [Remaining Devices], "#,##0" ) & " devices remaining"
+
+-- Optional burn-up lines (Line and clustered column chart, secondary axis)
+Cumulative Planned =
+VAR _wkEnd = MAX ( 'Date'[Date] )
+RETURN
+    CALCULATE ( [Planned], REMOVEFILTERS ( 'Date' ), 'Date'[Date] <= _wkEnd )
+
+Cumulative Actual =
+VAR _wkEnd = MAX ( 'Date'[Date] )
+RETURN
+    IF (
+        MIN ( 'Date'[WeekStart] ) <= [As Of Date],
+        CALCULATE ( [Activated], REMOVEFILTERS ( 'Date' ), 'Date'[Date] <= MIN ( _wkEnd, [As Of Date] ) )
+    )
+
+
+/* ---------------------------------------------------------------------
+   7. REGIONAL TABLE helpers (Data category = Image URL, size 140 x 20)
+   --------------------------------------------------------------------- */
+
+Completion Bar SVG =
+VAR _v    = [Completion Rate]
+VAR _plan = [Plan to Date %]
+VAR _w    = 140
+VAR _fill = ROUND ( MIN ( MAX ( _v, 0 ), 1 ) * _w, 0 )
+VAR _tick = ROUND ( MIN ( _plan, 1 ) * _w, 0 )
+VAR _col  = SWITCH ( [Schedule Status], "On track", "#2563EB", "Watch", "#F59E0B", "#DC2626" )
+VAR _svg =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='140' height='20' viewBox='0 0 140 20'>"
+        & "<rect x='0' y='7' rx='3' ry='3' width='" & _w & "' height='6' fill='#E2E8F0'/>"
+        & "<rect x='0' y='7' rx='3' ry='3' width='" & _fill & "' height='6' fill='" & _col & "'/>"
+        & "<rect x='" & MAX ( _tick - 1, 0 ) & "' y='3' width='2' height='14' rx='1' fill='#0F172A'/>"
+        & "</svg>"
+RETURN
+    IF ( NOT ISBLANK ( _v ), "data:image/svg+xml;utf8," & SUBSTITUTE ( _svg, "#", "%23" ) )
+
+Status Pill SVG =
+VAR _label = [Schedule Status]
+VAR _fg    = SWITCH ( _label, "On track", "#047857", "Watch", "#B45309", "#B91C1C" )
+VAR _bg    = SWITCH ( _label, "On track", "#ECFDF5", "Watch", "#FFFBEB", "#FEF2F2" )
+VAR _w     = ROUND ( LEN ( _label ) * 6.4 + 22, 0 )
+VAR _svg =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='20' viewBox='0 0 120 20'>"
+        & "<rect x='0' y='1' rx='9' ry='9' width='" & _w & "' height='18' fill='" & _bg & "'/>"
+        & "<circle cx='10' cy='10' r='3' fill='" & _fg & "'/>"
+        & "<text x='17' y='14' font-family='Segoe UI, sans-serif' font-weight='600' font-size='11' fill='" & _fg & "'>" & _label & "</text>"
+        & "</svg>"
+RETURN
+    IF ( NOT ISBLANK ( _label ), "data:image/svg+xml;utf8," & SUBSTITUTE ( _svg, "#", "%23" ) )
+
+
+/* ---------------------------------------------------------------------
+   8. HEADER TEXT
+   --------------------------------------------------------------------- */
+
+Selected Region Text =
+VAR _n   = COUNTROWS ( VALUES ( Location[Region] ) )
+VAR _all = COUNTROWS ( ALL ( Location[Region] ) )
+RETURN
+    SWITCH (
+        TRUE (),
+        NOT ISFILTERED ( Location[Region] ) || _n = _all, "All regions",
+        _n <= 3, CONCATENATEX ( VALUES ( Location[Region] ), Location[Region], ", ", Location[Region], ASC ),
+        _n & " regions"
+    )
+
+Header Subtitle =
+"As of " & FORMAT ( [As Of Date], "mmm d, yyyy" ) & "  ·  " & [Selected Region Text]
+
+Last Refreshed Text =
+"Refreshed " & FORMAT ( MAX ( 'Refresh Info'[RefreshedAt] ), "mmm d, yyyy  h:mm AM/PM" )
+
+
+/* ---------------------------------------------------------------------
+   9. OPTIONAL — let execs switch the chart's "actual" series
+   Modeling > New parameter > Fields, add Shipped / Activated / Returned.
+   Power BI generates a table like this:
+
+   Actual Stage = {
+       ( "Activated", NAMEOF ( '_Measures'[Activated] ), 0 ),
+       ( "Shipped",   NAMEOF ( '_Measures'[Shipped] ),   1 ),
+       ( "Returned",  NAMEOF ( '_Measures'[Returned] ),  2 )
+   }
+   Put [Actual Stage] in the chart's Y axis next to [Planned], and add
+   a button-style slicer on 'Actual Stage' in the filter strip.
+   --------------------------------------------------------------------- */
+
+
+/* ---------------------------------------------------------------------
+   10. POWER QUERY — 'Refresh Info' (Home > New source > Blank query)
+   ---------------------------------------------------------------------
+   let
+       Now    = DateTimeZone.SwitchZone ( DateTimeZone.UtcNow (), -6 ),  // CST; -5 in DST
+       Source = #table ( type table [ RefreshedAt = datetime ],
+                         { { DateTimeZone.RemoveZone ( Now ) } } )
+   in
+       Source
+   --------------------------------------------------------------------- */
